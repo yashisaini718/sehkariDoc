@@ -1,0 +1,14 @@
+
+.env
+.venv
+.venv/
+venv/
+env/
+
+
+__pycache__/
+*.py[cod]
+*$py.class
+
+gov_documents.db
+chroma_db/
