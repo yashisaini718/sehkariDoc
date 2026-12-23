@@ -1,10 +1,12 @@
 import time
-from datetime import datetime
 from typing import Dict, Any, List
 from app.agents.state import AgentState
 from app.config import settings
 from app.db.database import SessionLocal, DocumentRecord
 from app.db.vector_store import vector_store_instance
+from app.utils.logger import get_logger, log_agent_step
+
+logger = get_logger("app.agents.governance")
 
 def governance_agent(state: AgentState) -> Dict[str, Any]:
     """
@@ -23,12 +25,13 @@ def governance_agent(state: AgentState) -> Dict[str, Any]:
     policy_status = state.get("policy_status", "NEW_POLICY")
 
     logs = list(state.get("logs", []))
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "GovernanceAgent",
-        "status": "IN_PROGRESS",
-        "message": "Assessing multi-agent pipeline confidence, policy risks, and HITL governance criteria"
-    })
+    log_agent_step(
+        logs,
+        doc_id,
+        "GovernanceAgent",
+        "IN_PROGRESS",
+        "Assessing multi-agent pipeline confidence, policy risks, and HITL governance criteria",
+    )
 
     # Calculate weighted composite confidence score
     composite_confidence = round(
@@ -101,7 +104,7 @@ def governance_agent(state: AgentState) -> Dict[str, Any]:
         db.commit()
         db.close()
     except Exception as db_err:
-        print(f"Error persisting document record to database: {db_err}")
+        logger.error("Error persisting document record to database: %s", db_err)
 
     # Index into ChromaDB vector store for ongoing RAG knowledge base
     try:
@@ -117,7 +120,7 @@ def governance_agent(state: AgentState) -> Dict[str, Any]:
             }
         )
     except Exception as vec_err:
-        print(f"Error adding document to vector store: {vec_err}")
+        logger.error("Error adding document to vector store: %s", vec_err)
 
     elapsed = round(time.time() - start_time, 2)
     status_msg = (
@@ -126,18 +129,19 @@ def governance_agent(state: AgentState) -> Dict[str, Any]:
         else f"Automated Governance Passed (Confidence: {int(composite_confidence * 100)}%)"
     )
 
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "GovernanceAgent",
-        "status": "COMPLETED",
-        "message": f"Governance assessment completed in {elapsed}s | {status_msg}",
-        "data": {
+    log_agent_step(
+        logs,
+        doc_id,
+        "GovernanceAgent",
+        "COMPLETED",
+        f"Governance assessment completed in {elapsed}s | {status_msg}",
+        data={
             "composite_confidence": composite_confidence,
             "requires_human_review": requires_human_review,
             "approval_status": approval_status,
-            "review_reasons": review_reasons
-        }
-    })
+            "review_reasons": review_reasons,
+        },
+    )
 
     return {
         "overall_confidence": composite_confidence,

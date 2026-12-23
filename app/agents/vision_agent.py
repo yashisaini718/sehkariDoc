@@ -1,12 +1,11 @@
-import os
 import time
-from datetime import datetime
 from typing import Dict, Any
 from pathlib import Path
 import cv2
 import pymupdf
 from app.agents.state import AgentState
 from app.utils.ocr_utils import preprocess_document_image, calculate_image_quality_metrics
+from app.utils.logger import log_agent_step
 from app.config import settings
 
 def vision_agent(state: AgentState) -> Dict[str, Any]:
@@ -22,12 +21,13 @@ def vision_agent(state: AgentState) -> Dict[str, Any]:
     doc_id = state["document_id"]
     
     logs = list(state.get("logs", []))
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "VisionAgent",
-        "status": "IN_PROGRESS",
-        "message": f"Starting visual quality inspection for document {state.get('file_name', doc_id)}"
-    })
+    log_agent_step(
+        logs,
+        doc_id,
+        "VisionAgent",
+        "IN_PROGRESS",
+        f"Starting visual quality inspection for document {state.get('file_name', doc_id)}",
+    )
 
     cleaned_image_paths = []
     vision_metrics = {}
@@ -68,22 +68,24 @@ def vision_agent(state: AgentState) -> Dict[str, Any]:
             vision_metrics["total_pages"] = 1
 
         elapsed = round(time.time() - start_time, 2)
-        logs.append({
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "agent_name": "VisionAgent",
-            "status": "COMPLETED",
-            "message": f"Visual inspection completed in {elapsed}s. Quality Score: {vision_metrics.get('quality_score', 1.0)} | Skew: {vision_metrics.get('skew_angle', 0.0)}°",
-            "data": vision_metrics
-        })
+        log_agent_step(
+            logs,
+            doc_id,
+            "VisionAgent",
+            "COMPLETED",
+            f"Visual inspection completed in {elapsed}s. Quality Score: {vision_metrics.get('quality_score', 1.0)} | Skew: {vision_metrics.get('skew_angle', 0.0)}° | Pages: {vision_metrics.get('total_pages', 1)}",
+            data=vision_metrics,
+        )
 
     except Exception as e:
         elapsed = round(time.time() - start_time, 2)
-        logs.append({
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "agent_name": "VisionAgent",
-            "status": "WARNING",
-            "message": f"Vision processing warning (used default fallback): {str(e)}"
-        })
+        log_agent_step(
+            logs,
+            doc_id,
+            "VisionAgent",
+            "WARNING",
+            f"Vision processing warning in {elapsed}s (used default fallback): {str(e)}",
+        )
         # Graceful fallback metrics
         vision_metrics = {
             "quality_score": 0.85,

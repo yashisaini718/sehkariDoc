@@ -1,10 +1,10 @@
 import time
 import re
-from datetime import datetime
 from typing import Dict, Any
 from app.agents.state import AgentState
 from app.utils.prompt_templates import METADATA_EXTRACTION_SYSTEM
 from app.utils.llm_client import call_llm_json
+from app.utils.logger import log_agent_step
 
 def extract_metadata_heuristics(text: str) -> Dict[str, Any]:
     """
@@ -78,15 +78,17 @@ def metadata_agent(state: AgentState) -> Dict[str, Any]:
     - Extracts structured fields: issuing_authority, reference_number, date_of_issue, subject, NER
     """
     start_time = time.time()
+    doc_id = state["document_id"]
     cleaned_text = state.get("cleaned_text", "")
     
     logs = list(state.get("logs", []))
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "MetadataAgent",
-        "status": "IN_PROGRESS",
-        "message": "Classifying document type and extracting structured administrative entities"
-    })
+    log_agent_step(
+        logs,
+        doc_id,
+        "MetadataAgent",
+        "IN_PROGRESS",
+        "Classifying document type and extracting structured administrative entities",
+    )
 
     # Prepare default fallback
     heuristic_meta = extract_metadata_heuristics(cleaned_text)
@@ -96,7 +98,8 @@ def metadata_agent(state: AgentState) -> Dict[str, Any]:
     extracted = call_llm_json(
         system_prompt=METADATA_EXTRACTION_SYSTEM,
         user_content=user_prompt,
-        default_fallback=heuristic_meta
+        default_fallback=heuristic_meta,
+        label="MetadataAgent",
     )
 
     # Ensure key fields are populated with high-reliability fallback priority
@@ -113,18 +116,19 @@ def metadata_agent(state: AgentState) -> Dict[str, Any]:
     meta_conf = float(extracted.get("metadata_confidence", 0.90))
 
     elapsed = round(time.time() - start_time, 2)
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "MetadataAgent",
-        "status": "COMPLETED",
-        "message": f"Classified as '{doc_type}' | Ref: {ref_num} | Authority: {issuing_auth} in {elapsed}s",
-        "data": {
+    log_agent_step(
+        logs,
+        doc_id,
+        "MetadataAgent",
+        "COMPLETED",
+        f"Classified as '{doc_type}' | Ref: {ref_num} | Authority: {issuing_auth} | Confidence: {meta_conf:.2f} in {elapsed}s",
+        data={
             "document_type": doc_type,
             "reference_number": ref_num,
             "issuing_authority": issuing_auth,
-            "confidence": meta_conf
-        }
-    })
+            "confidence": meta_conf,
+        },
+    )
 
     return {
         "document_type": doc_type,

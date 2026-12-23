@@ -5,6 +5,9 @@ from typing import List, Dict, Any
 import chromadb
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from app.config import settings
+from app.utils.logger import get_logger
+
+logger = get_logger("app.db.vector_store")
 
 class LocalBilingualEmbeddingFunction(EmbeddingFunction):
     """
@@ -123,7 +126,7 @@ class PolicyVectorStore:
                     })
             return matched
         except Exception as e:
-            print(f"Error querying vector store: {e}")
+            logger.error("Error querying vector store: %s", e)
             return []
 
     def seed_baseline_policies_if_empty(self):
@@ -180,6 +183,6 @@ class PolicyVectorStore:
                     metadatas=[record["metadata"]]
                 )
         except Exception as e:
-            print(f"Error seeding baseline policies: {e}")
+            logger.error("Error seeding baseline policies: %s", e)
 
 vector_store_instance = PolicyVectorStore()

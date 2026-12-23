@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "gemini"  # 'gemini', 'openai', or 'mock'
     GEMINI_API_KEY: Optional[str] = None
     OPENAI_API_KEY: Optional[str] = None
-    LLM_MODEL: str = "gemini-1.5-flash"
+    LLM_MODEL: str = "gemini-2.5-flash"
 
     # OCR Settings
     TESSERACT_CMD: str = "tesseract"

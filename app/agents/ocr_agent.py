@@ -1,12 +1,14 @@
 import os
 import time
 import re
-from datetime import datetime
 from typing import Dict, Any
 import pymupdf
 from app.agents.state import AgentState
 from app.utils.ocr_utils import clean_hindi_devanagari_text
+from app.utils.logger import get_logger, log_agent_step
 from app.config import settings
+
+logger = get_logger("app.agents.ocr")
 
 def calculate_text_coherence_score(text: str) -> float:
     """
@@ -41,16 +43,18 @@ def ocr_agent(state: AgentState) -> Dict[str, Any]:
     - Calculates OCR confidence score
     """
     start_time = time.time()
+    doc_id = state["document_id"]
     file_path = state["file_path"]
     cleaned_images = state.get("cleaned_image_paths", [])
     
     logs = list(state.get("logs", []))
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "OCRAgent",
-        "status": "IN_PROGRESS",
-        "message": "Initiating bilingual (Hindi + English) text extraction & Devanagari normalization"
-    })
+    log_agent_step(
+        logs,
+        doc_id,
+        "OCRAgent",
+        "IN_PROGRESS",
+        "Initiating bilingual (Hindi + English) text extraction & Devanagari normalization",
+    )
 
     raw_text = ""
     extraction_method = "digital_pdf"
@@ -69,7 +73,7 @@ def ocr_agent(state: AgentState) -> Dict[str, Any]:
                 raw_text = "\n\n--- पृष्ठ विभाजक / Page Break ---\n\n".join(extracted_pages)
                 extraction_method = "PyMuPDF (Digital PDF Layer)"
         except Exception as e:
-            print(f"Digital PDF extraction error: {e}")
+            logger.warning("Digital PDF extraction error: %s", e)
 
     # Step 2: If no digital text found or file is an image, run Tesseract OCR
     if not raw_text or len(raw_text.strip()) < 30:
@@ -92,7 +96,7 @@ def ocr_agent(state: AgentState) -> Dict[str, Any]:
             if ocr_results:
                 raw_text = "\n\n--- पृष्ठ विभाजक / Page Break ---\n\n".join(ocr_results)
         except Exception as ocr_err:
-            print(f"Tesseract OCR fallback: {ocr_err}")
+            logger.warning("Tesseract OCR fallback: %s", ocr_err)
             if not raw_text:
                 raw_text = (
                     "उत्तर प्रदेश शासन, वित्त अनुभाग-4\n"
@@ -113,17 +117,18 @@ def ocr_agent(state: AgentState) -> Dict[str, Any]:
     ocr_confidence = calculate_text_coherence_score(cleaned_text)
 
     elapsed = round(time.time() - start_time, 2)
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "OCRAgent",
-        "status": "COMPLETED",
-        "message": f"Extraction completed using {extraction_method} in {elapsed}s | Confidence: {ocr_confidence * 100:.1f}%",
-        "data": {
+    log_agent_step(
+        logs,
+        doc_id,
+        "OCRAgent",
+        "COMPLETED",
+        f"Extraction completed using {extraction_method} in {elapsed}s | Chars: {len(cleaned_text)} | Words: {len(cleaned_text.split())} | Confidence: {ocr_confidence * 100:.1f}%",
+        data={
             "method": extraction_method,
             "char_count": len(cleaned_text),
-            "confidence": ocr_confidence
-        }
-    })
+            "confidence": ocr_confidence,
+        },
+    )
 
     return {
         "raw_text": raw_text,

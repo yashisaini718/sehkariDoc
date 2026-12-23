@@ -1,9 +1,9 @@
 import time
-from datetime import datetime
 from typing import Dict, Any, List
 from app.agents.state import AgentState
 from app.utils.prompt_templates import ACTION_AND_SUMMARY_SYSTEM
 from app.utils.llm_client import call_llm_json
+from app.utils.logger import log_agent_step
 
 def action_agent(state: AgentState) -> Dict[str, Any]:
     """
@@ -13,17 +13,19 @@ def action_agent(state: AgentState) -> Dict[str, Any]:
     - Synthesizes operational highlights
     """
     start_time = time.time()
+    doc_id = state["document_id"]
     cleaned_text = state.get("cleaned_text", "")
     subject = state.get("subject", "")
     authority = state.get("issuing_authority", "शासन")
     
     logs = list(state.get("logs", []))
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "ActionAgent",
-        "status": "IN_PROGRESS",
-        "message": "Synthesizing bilingual executive summary and extracting actionable directives"
-    })
+    log_agent_step(
+        logs,
+        doc_id,
+        "ActionAgent",
+        "IN_PROGRESS",
+        "Synthesizing bilingual executive summary and extracting actionable directives",
+    )
 
     # High-quality heuristic fallback
     default_fallback = {
@@ -72,7 +74,8 @@ DOCUMENT TEXT:
     result = call_llm_json(
         system_prompt=ACTION_AND_SUMMARY_SYSTEM,
         user_content=user_prompt,
-        default_fallback=default_fallback
+        default_fallback=default_fallback,
+        label="ActionAgent",
     )
 
     summary_hindi = result.get("summary_hindi") or default_fallback["summary_hindi"]
@@ -81,16 +84,17 @@ DOCUMENT TEXT:
     actionable_tasks = result.get("actionable_tasks") or default_fallback["actionable_tasks"]
 
     elapsed = round(time.time() - start_time, 2)
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "ActionAgent",
-        "status": "COMPLETED",
-        "message": f"Synthesized bilingual summary & extracted {len(actionable_tasks)} actionable tasks in {elapsed}s",
-        "data": {
+    log_agent_step(
+        logs,
+        doc_id,
+        "ActionAgent",
+        "COMPLETED",
+        f"Synthesized bilingual summary | Key points: {len(key_points)} | Actionable tasks: {len(actionable_tasks)} in {elapsed}s",
+        data={
             "tasks_count": len(actionable_tasks),
-            "key_points_count": len(key_points)
-        }
-    })
+            "key_points_count": len(key_points),
+        },
+    )
 
     return {
         "summary_hindi": summary_hindi,

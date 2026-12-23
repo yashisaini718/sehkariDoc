@@ -1,11 +1,11 @@
 import time
 import re
-from datetime import datetime
 from typing import Dict, Any, List
 from app.agents.state import AgentState
 from app.db.vector_store import vector_store_instance
 from app.utils.prompt_templates import POLICY_CROSS_REFERENCE_SYSTEM
 from app.utils.llm_client import call_llm_json
+from app.utils.logger import log_agent_step
 
 def policy_rag_agent(state: AgentState) -> Dict[str, Any]:
     """
@@ -14,17 +14,19 @@ def policy_rag_agent(state: AgentState) -> Dict[str, Any]:
     - Analyzes potential legal/administrative conflicts, amendments, or fresh policies
     """
     start_time = time.time()
+    doc_id = state["document_id"]
     cleaned_text = state.get("cleaned_text", "")
     subject = state.get("subject", "")
     reference_number = state.get("reference_number", "N/A")
     
     logs = list(state.get("logs", []))
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "PolicyRAGAgent",
-        "status": "IN_PROGRESS",
-        "message": f"Querying ChromaDB vector store for past policy precedents & conflict cross-referencing"
-    })
+    log_agent_step(
+        logs,
+        doc_id,
+        "PolicyRAGAgent",
+        "IN_PROGRESS",
+        "Querying ChromaDB vector store for past policy precedents & conflict cross-referencing",
+    )
 
     # Query vector store with subject + first 500 chars of text
     query = f"{subject} {cleaned_text[:500]}".strip()
@@ -84,7 +86,8 @@ Determine if this new document introduces a NEW_POLICY, AMENDMENT, POTENTIAL_CON
     result = call_llm_json(
         system_prompt=POLICY_CROSS_REFERENCE_SYSTEM,
         user_content=user_prompt,
-        default_fallback=default_fallback
+        default_fallback=default_fallback,
+        label="PolicyRAGAgent",
     )
 
     policy_status = result.get("policy_status") or default_fallback["policy_status"]
@@ -92,17 +95,18 @@ Determine if this new document introduces a NEW_POLICY, AMENDMENT, POTENTIAL_CON
     cited_refs = result.get("cited_references") or default_fallback["cited_references"]
 
     elapsed = round(time.time() - start_time, 2)
-    logs.append({
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "agent_name": "PolicyRAGAgent",
-        "status": "COMPLETED",
-        "message": f"Policy RAG evaluation completed: Status={policy_status} | Cited References: {len(cited_refs)} in {elapsed}s",
-        "data": {
+    log_agent_step(
+        logs,
+        doc_id,
+        "PolicyRAGAgent",
+        "COMPLETED",
+        f"Policy RAG evaluation completed: Status={policy_status} | Matched Policies: {len(similar_policies)} | Cited References: {len(cited_refs)} in {elapsed}s",
+        data={
             "status": policy_status,
             "matched_policies_count": len(similar_policies),
-            "cited_references": cited_refs
-        }
-    })
+            "cited_references": cited_refs,
+        },
+    )
 
     return {
         "policy_status": policy_status,

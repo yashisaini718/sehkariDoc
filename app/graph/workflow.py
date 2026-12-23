@@ -8,6 +8,10 @@ from app.agents.metadata_agent import metadata_agent
 from app.agents.policy_rag_agent import policy_rag_agent
 from app.agents.action_agent import action_agent
 from app.agents.governance_agent import governance_agent
+from app.utils.llm_client import start_token_tracking, finish_token_tracking
+from app.utils.logger import get_logger
+
+logger = get_logger("app.pipeline")
 
 def create_workflow_graph():
     """
@@ -98,5 +102,27 @@ def run_document_pipeline(
         "error": None
     }
 
-    final_state = app_graph.invoke(initial_state)
+    logger.info("[Pipeline][%s] Starting for file=%s (type=%s)", document_id, file_name, file_type)
+    start_token_tracking()
+    try:
+        final_state = app_graph.invoke(initial_state)
+    except Exception as exc:
+        logger.exception("[Pipeline][%s] Failed: %s", document_id, exc)
+        raise
+    finally:
+        token_usage = finish_token_tracking()
+
+    final_state["token_usage"] = token_usage
+    thinking_str = f" (thinking={token_usage['thinking_tokens']})" if token_usage["thinking_tokens"] else ""
+    logger.info(
+        "[Pipeline][%s] Completed | status=%s | confidence=%s | total tokens: input=%d, output=%d%s, total=%d across %d call(s)",
+        document_id,
+        final_state.get("approval_status"),
+        final_state.get("overall_confidence"),
+        token_usage["input_tokens"],
+        token_usage["output_tokens"],
+        thinking_str,
+        token_usage["total_tokens"],
+        len(token_usage["calls"]),
+    )
     return final_state

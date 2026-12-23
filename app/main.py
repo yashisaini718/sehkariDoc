@@ -4,8 +4,9 @@ import uuid
 from typing import List, Optional, Dict, Any
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+import time
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -13,7 +14,10 @@ from app.config import settings
 from app.db.database import get_db, init_db, DocumentRecord
 from app.db.vector_store import vector_store_instance
 from app.graph.workflow import run_document_pipeline
-from app.utils.llm_client import call_llm_qa
+from app.utils.llm_client import call_llm_qa, start_token_tracking, finish_token_tracking
+from app.utils.logger import get_logger
+
+logger = get_logger("app.api")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -36,6 +40,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.time()
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        elapsed_ms = round((time.time() - start) * 1000, 1)
+        logger.exception("[API] %s %s -> EXCEPTION (%sms): %s", request.method, request.url.path, elapsed_ms, exc)
+        raise
+    elapsed_ms = round((time.time() - start) * 1000, 1)
+    logger.info("[API] %s %s -> %s (%sms)", request.method, request.url.path, response.status_code, elapsed_ms)
+    return response
 
 # Pydantic Schemas
 class ApprovalRequest(BaseModel):
@@ -210,7 +227,18 @@ def document_qa(
         f"Extracted Tasks:\n{doc.actionable_tasks}"
     )
 
-    answer = call_llm_qa(context=context, question=payload.question)
+    start_token_tracking()
+    try:
+        answer = call_llm_qa(context=context, question=payload.question)
+    finally:
+        token_usage = finish_token_tracking()
+    logger.info(
+        "[API][QA][%s] tokens: input=%d, output=%d, total=%d",
+        doc_id,
+        token_usage["input_tokens"],
+        token_usage["output_tokens"],
+        token_usage["total_tokens"],
+    )
 
     return QAResponse(
         document_id=doc_id,
